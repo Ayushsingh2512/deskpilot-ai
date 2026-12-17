@@ -1,0 +1,45 @@
+export type Channel = "text" | "voice";
+
+export interface Profile {
+  employee_id: string;
+  company: string;
+}
+
+export interface Citation {
+  chunk_id: string;
+  title: string;
+  section: string;
+  version: string;
+  excerpt: string;
+  document_id: string;
+}
+
+export interface Answer {
+  conversation_id: string;
+  answer: string;
+  status: "answered" | "blocked" | "denied" | "out_of_scope" | "unknown" | "clarify" | "pending" | "unavailable";
+  activity: string[];
+  citations: Citation[];
+  intent: string;
+  tools: string[];
+}
+
+export interface Ticket {
+  ticket_id: string;
+  title: string;
+  description: string;
+  category: string;
+  priority: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Policy {
+  id: string;
+  title: string;
+  version: string;
+  department: "HR" | "IT";
+  effective_date: string;
+  body: string;
+}

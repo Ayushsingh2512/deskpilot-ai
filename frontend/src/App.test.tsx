@@ -1,0 +1,98 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, renderHook, screen, waitFor, act } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { App } from "./App";
+import { api } from "./api";
+import { useVoice, type VoiceAdapter } from "./speech";
+import type { Answer } from "./types";
+
+const example: Answer = {
+  conversation_id: "a".repeat(32), answer: "Work remotely up to two days per week.",
+  citations: [{ chunk_id: "HR-03:1", title: "Work From Home Policy", section: "3.1 Weekly limit",
+    version: "2.3", excerpt: "Employees may work remotely up to two days per week.", document_id: "HR-03" }],
+  status: "answered", activity: ["Searching company policies", "Response ready"], intent: "policy", tools: [],
+};
+
+function open() {
+  vi.spyOn(api, "session").mockResolvedValue({ employee_id: "E102", company: "NovaTech Solutions" });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+it("submits typed questions, renders an answer and opens citation text", async () => {
+  const chat = vi.spyOn(api, "chat").mockResolvedValue(example);
+  open();
+  const box = await screen.findByRole("textbox", { name: "Ask DeskPilot" });
+  fireEvent.change(box, { target: { value: "How many days can I work from home?" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  expect(await screen.findByText(example.answer)).toBeInTheDocument();
+  expect(chat).toHaveBeenCalledWith("How many days can I work from home?", undefined, "text");
+  fireEvent.click(screen.getByText("Work From Home Policy"));
+  expect(screen.getByText(example.citations[0].excerpt).closest("details")).toHaveAttribute("open");
+});
+
+it("requires a second submission to confirm a ticket", async () => {
+  const chat = vi.spyOn(api, "chat")
+    .mockResolvedValueOnce({ ...example, citations: [], status: "pending", answer: "Draft ticket · Hardware" })
+    .mockResolvedValueOnce({ ...example, citations: [], answer: "Your ticket IT-0042 has been created.", tools: ["create_ticket"] });
+  open();
+  fireEvent.change(await screen.findByRole("textbox", { name: "Ask DeskPilot" }), { target: { value: "My laptop is broken. Create a support ticket." } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  const confirm = await screen.findByRole("button", { name: "Confirm ticket" });
+  expect(chat).toHaveBeenCalledTimes(1);
+  fireEvent.click(confirm);
+  expect(await screen.findByText("Your ticket IT-0042 has been created.")).toBeInTheDocument();
+  expect(chat).toHaveBeenLastCalledWith("Confirm ticket", example.conversation_id, "text");
+});
+
+it("restores the unsent question after an API failure", async () => {
+  vi.spyOn(api, "chat").mockRejectedValue(new Error("Database unavailable."));
+  open();
+  fireEvent.change(await screen.findByRole("textbox", { name: "Ask DeskPilot" }), { target: { value: "Check my leave." } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Database unavailable.");
+  expect(screen.getByRole("textbox", { name: "Ask DeskPilot" })).toHaveValue("Check my leave.");
+});
+
+it("provides a text fallback when recognition is unavailable", async () => {
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "Use microphone" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("You can still type");
+});
+
+it("tracks recognition, transcript, denied permission and playback states", async () => {
+  const transcript = vi.fn();
+  let update: (value: string) => void = () => {};
+  let fail: (value: string) => void = () => {};
+  let end: () => void = () => {};
+  let playbackEnd: () => void = () => {};
+  const adapter: VoiceAdapter = {
+    supportsRecognition: true, supportsSpeech: true,
+    listen(onUpdate, onFail, onEnd) {
+      update = onUpdate; fail = onFail; end = onEnd;
+      return { start: vi.fn(), stop: vi.fn(), abort: vi.fn(), lang: "en", continuous: false,
+        interimResults: true, onresult: null, onerror: null, onend: null };
+    },
+    speak(_answer, callback) { playbackEnd = callback; },
+    stop: vi.fn(),
+  };
+  const { result } = renderHook(() => useVoice(transcript, adapter));
+  act(() => result.current.listen());
+  expect(result.current.state).toBe("Listening");
+  act(() => update("Check leave"));
+  expect(transcript).toHaveBeenCalledWith("Check leave");
+  expect(result.current.state).toBe("Transcribing");
+  act(() => end());
+  expect(result.current.state).toBe("Idle");
+  act(() => result.current.listen());
+  act(() => fail("not-allowed"));
+  expect(result.current.error).toMatch(/denied/);
+  act(() => end());
+  act(() => result.current.speak("Sanitized answer"));
+  expect(result.current.state).toBe("Speaking");
+  act(() => playbackEnd());
+  await waitFor(() => expect(result.current.state).toBe("Idle"));
+});
+
