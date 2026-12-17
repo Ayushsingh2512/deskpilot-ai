@@ -1,0 +1,57 @@
+name: DeskPilot CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    env:
+      GEMINI_API_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.3"
+      - run: uv sync --locked
+      - run: |
+          uv export --offline --locked --no-dev --no-emit-project --format requirements-txt --output-file backend/requirements.lock
+          git diff --exit-code -- backend/requirements.lock
+      - run: uv run ruff check backend mcp_server evals
+      - run: uv run ruff format --check backend mcp_server evals
+      - run: uv run mypy backend/app mcp_server
+      - run: uv run pytest -m 'not integration'
+      - run: docker compose config --quiet
+      - run: docker compose -f docker-compose.yml -f compose.test.yml config --quiet
+      - run: docker compose -p deskpilot-verify -f docker-compose.yml -f compose.test.yml up -d --build --wait backend
+      - run: uv run pytest -m integration
+        env:
+          DESKPILOT_INTEGRATION: "1"
+      - run: uv run python -m evals.run_evaluation --mode smoke
+      - if: failure()
+        run: docker compose -p deskpilot-verify -f docker-compose.yml -f compose.test.yml logs --tail=60
+      - if: always()
+        run: docker compose -p deskpilot-verify -f docker-compose.yml -f compose.test.yml down --volumes
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
