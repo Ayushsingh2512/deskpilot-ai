@@ -1,0 +1,106 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: deskpilot
+      POSTGRES_USER: desk_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-owner-change-me}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [records]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U desk_owner -d deskpilot"]
+      interval: 3s
+      timeout: 2s
+      start_period: 90s
+      retries: 30
+    restart: unless-stopped
+  initialize:
+    image: deskpilot-python:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      ADMIN_DATABASE_URL: postgresql+psycopg://desk_owner:${POSTGRES_PASSWORD:-local-owner-change-me}@db/deskpilot
+      POLICY_DB_PASSWORD: ${POLICY_DB_PASSWORD:-local-policy-change-me}
+      READER_DB_PASSWORD: ${READER_DB_PASSWORD:-local-reader-change-me}
+      WRITER_DB_PASSWORD: ${WRITER_DB_PASSWORD:-local-writer-change-me}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-2}
+      CHUNK_WORDS: ${CHUNK_WORDS:-180}
+      CHUNK_OVERLAP: ${CHUNK_OVERLAP:-30}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [records, egress]
+    command: ["sh", "-ec", "alembic upgrade head && python -m backend.app.bootstrap && python -m backend.app.rag"]
+  mcp-server:
+    image: deskpilot-python:local
+    pull_policy: never
+    environment:
+      READER_DATABASE_URL: postgresql+psycopg://desk_reader:${READER_DB_PASSWORD:-local-reader-change-me}@db/deskpilot
+      WRITER_DATABASE_URL: postgresql+psycopg://desk_writer:${WRITER_DB_PASSWORD:-local-writer-change-me}@db/deskpilot
+      MCP_SECRET: ${MCP_SECRET:-local-mcp-signing-key-replace-before-sharing}
+    command: ["uvicorn", "mcp_server.server:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
+    depends_on:
+      initialize:
+        condition: service_completed_successfully
+    networks: [records]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8001), 2).close()"]
+      interval: 4s
+      timeout: 3s
+      start_period: 20s
+      retries: 15
+    restart: unless-stopped
+  backend:
+    image: deskpilot-python:local
+    pull_policy: never
+    environment:
+      DATABASE_URL: postgresql+psycopg://desk_policy:${POLICY_DB_PASSWORD:-local-policy-change-me}@db/deskpilot
+      MCP_URL: http://mcp-server:8001/mcp
+      MCP_SECRET: ${MCP_SECRET:-local-mcp-signing-key-replace-before-sharing}
+      SESSION_SECRET: ${SESSION_SECRET:-local-session-signing-key-replace-before-sharing}
+      DEMO_E102_PASSWORD: ${DEMO_E102_PASSWORD:-NovaDemo102!}
+      DEMO_E117_PASSWORD: ${DEMO_E117_PASSWORD:-NovaDemo117!}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-2}
+      CHUNK_WORDS: ${CHUNK_WORDS:-180}
+      CHUNK_OVERLAP: ${CHUNK_OVERLAP:-30}
+      RETRIEVAL_MAX_DISTANCE: ${RETRIEVAL_MAX_DISTANCE:-0.45}
+    ports: ["127.0.0.1:8014:8000"]
+    depends_on:
+      mcp-server:
+        condition: service_healthy
+    networks: [records, egress]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=6)"]
+      interval: 5s
+      timeout: 7s
+      start_period: 25s
+      retries: 12
+    restart: unless-stopped
+  frontend:
+    build:
+      context: frontend
+    ports: ["127.0.0.1:5174:8080"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [egress]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+networks:
+  records:
+    internal: true
+  egress:
+
+volumes:
+  pgdata:
+

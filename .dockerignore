@@ -1,0 +1,12 @@
+.git
+.env
+.venv
+**/__pycache__
+**/node_modules
+**/dist
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.uv-cache
+.uv-python
+frontend/.npm-cache

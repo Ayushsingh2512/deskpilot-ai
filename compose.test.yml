@@ -1,0 +1,10 @@
+# Only the dedicated verification project publishes these loopback ports.
+services:
+  db:
+    ports: ["127.0.0.1:55414:5432"]
+  mcp-server:
+    ports: ["127.0.0.1:58014:8001"]
+networks:
+  records:
+    internal: false
+
