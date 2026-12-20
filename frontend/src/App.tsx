@@ -1,8 +1,9 @@
+import { Assistant, GlassOrb } from "./Assistant";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight, ArrowUp, BookOpen, CalendarDays, Check, ChevronDown, ChevronRight, CircleHelp,
-  Command, Copy, Headphones, History, Laptop, LogOut, Menu, MessageSquare, Mic, MicOff,
-  Moon, PanelLeftClose, Plus, Search, ShieldCheck, Sparkles, Square, Sun, Ticket as TicketIcon,
+  AudioLines, Copy, Headphones, History, Laptop, LogOut, Menu, MessageSquare, Mic, MicOff,
+  Moon, PanelLeftClose, Plus, Search, ShieldCheck, Square, Sun, Ticket as TicketIcon,
   Volume2, Wifi, X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -24,7 +25,7 @@ type Conversation = { id?: string; title: string; turns: Turn[] };
 const emptyConversation = (): Conversation => ({ title: "New conversation", turns: [] });
 
 function Logo({ small = false }: { small?: boolean }) {
-  return <span className={small ? "logo logo-small" : "logo"} aria-hidden="true"><Command size={small ? 17 : 21} strokeWidth={2.4} /></span>;
+  return <span className={small ? "logo logo-small" : "logo"} aria-hidden="true"><AudioLines size={small ? 17 : 21} strokeWidth={2.4} /></span>;
 }
 
 function message(error: unknown) {
@@ -70,14 +71,16 @@ function Login({ onLogin, connectionError, dark, toggleTheme }: {
       <ThemeButton dark={dark} toggleTheme={toggleTheme} /></header>
     <main className="login-content">
       <section className="login-intro">
-        <div className="intro-icon"><Headphones size={33} strokeWidth={1.7} /></div>
-        <h1>Workday support,<br />one question away.</h1>
-        <p>Find company policies, check your employee records, and get help with IT in one place.</p>
-        <div className="login-features">
-          <span><BookOpen size={16} /> Company policies with sources</span>
-          <span><ShieldCheck size={16} /> Authorized employee records</span>
-          <span><TicketIcon size={16} /> IT support and ticket tracking</span>
+        <div className="login-scene" aria-hidden="true">
+          <div className="orbit" />
+          <GlassOrb mode={login.isPending ? "Thinking" : "Idle"} />
+          <div className="orbit orbit-front" />
+          <span className="satellite library"><BookOpen /></span>
+          <span className="satellite support"><Headphones /></span>
+          <span className="satellite ticket"><TicketIcon /></span>
         </div>
+        <h1>Workday support,<br /><span>one question away.</span></h1>
+        <p>Ask by voice or text about HR policies, your employee records, and IT support.</p>
       </section>
       <section className="login-card">
         <h2>Sign in to DeskPilot</h2>
@@ -98,7 +101,7 @@ function Login({ onLogin, connectionError, dark, toggleTheme }: {
           <div className="demo-label"><CircleHelp size={16} /> Demo access</div>
           <div><button type="button" onClick={() => { setEmployee("E102"); setPassword("NovaDemo102!"); }}>Use E102</button>
             <button type="button" onClick={() => { setEmployee("E117"); setPassword("NovaDemo117!"); }}>Use E117</button></div>
-          <small>Default credentials fill in automatically.</small>
+          <small>Choose an account to fill in both fields.</small>
         </div>
       </section>
     </main>
@@ -132,10 +135,11 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
 
   useEffect(() => {
     const region = timeline.current;
-    if (region) region.scrollTop = region.scrollHeight;
-  }, [conversation.turns.length, pending, page]);
+    if (region) region.scrollTop = conversation.turns.length || pending ? region.scrollHeight : 0;
+  }, [conversation.turns.length, pending, page, active]);
 
   function select(next: Page) {
+    if (next !== "chat") voice.stop();
     setPage(next);
     if (window.innerWidth < 768) setOpen(false);
   }
@@ -230,12 +234,14 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
       {page === "tickets" && <Tickets employee={profile.employee_id} />}
       {page !== "chat" && voice.talking && <Button className="floating-stop" onClick={voice.stop}><Square size={13} /> Stop speaking</Button>}
       {page !== "chat" && error && <p className="error page-error" role="alert">{error}</p>}
-      {page === "chat" && <>
+      {page === "chat" && <div className="desk">
+        <Assistant mode={pending ? "Thinking" : voice.talking ? "Speaking" : voice.recording ? "Listening" : "Idle"}
+          stop={voice.stop} />
+        <section className="chat" aria-label="Conversation">
         <div className="timeline" ref={timeline}>
           {!conversation.turns.length && !pending ? <div className="welcome">
-            <div className="welcome-mark"><Sparkles size={31} strokeWidth={1.75} /></div>
             <h1>How can I help you today?</h1>
-            <p>Ask about NovaTech policies, your employee records, or an IT issue.</p>
+            <p>Ask about HR policies, your records, or IT support.</p>
             <div className="suggestions">
               {suggestions.map(({ title, detail, question, icon: Icon, tone }) => <button key={title} onClick={() => void send(question)}>
                 <span className={"suggest-icon " + tone}><Icon size={19} strokeWidth={1.9} /></span>
@@ -264,9 +270,7 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
                       <Button variant="ghost" size="icon" aria-label="Copy answer" onClick={() => void copy(response.answer, id)}>
                         {copied === id ? <Check size={16} /> : <Copy size={16} />}
                       </Button>
-                      <Button variant="ghost" size="icon" aria-label="Speak answer" onClick={() => voice.speak(response.answer)}><Volume2 size={17} /></Button>
-                      {voice.talking && index === conversation.turns.length - 1 &&
-                        <Button variant="ghost" size="icon" aria-label="Stop speaking" onClick={voice.stop}><Square size={14} /></Button>}
+                      <Button variant="ghost" size="icon" disabled={Boolean(pending)} aria-label="Speak answer" onClick={() => voice.speak(response.answer)}><Volume2 size={17} /></Button>
                     </div>
                     <details className="activity"><summary><ChevronRight size={14} /> Activity</summary>
                       <ul>{response.activity.map(item => <li key={item}>{item}</li>)}</ul>
@@ -282,13 +286,13 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
         </div>
         <div className="composer-wrap">
           {(voice.error || error) && <p className="error" role="alert">{error || voice.error}</p>}
-          {voice.state !== "Idle" && voice.state !== "Error" && <p className="voice-state" role="status">
-            <Mic size={14} /> {pending ? "Processing" : voice.state}{voice.talking && <button onClick={voice.stop}>Stop</button>}
-          </p>}
+          {channel === "voice" && value && <label className="voice-state" htmlFor="question">
+            <Mic size={14} /> Voice transcript · Review before sending
+          </label>}
           <form className="composer" onSubmit={event => { event.preventDefault(); void send(value, channel); }}>
-            <textarea aria-label="Ask DeskPilot" rows={1} maxLength={1600} placeholder="Ask DeskPilot a question…"
+            <textarea id="question" aria-label="Ask DeskPilot" rows={1} maxLength={1600} placeholder="Ask DeskPilot a question…"
               value={value}
-              onChange={event => setValue(event.target.value)}
+              onChange={event => { setValue(event.target.value); if (!event.target.value) setChannel("text"); }}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
@@ -296,14 +300,15 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
                 }
               }} />
             <Button size="icon" variant="ghost" aria-label={voice.recording ? "Stop microphone" : "Use microphone"}
-              className={voice.recording ? "recording" : ""} disabled={Boolean(pending)} onClick={voice.listen}>
+              className={voice.recording ? "recording" : ""} aria-pressed={voice.recording} disabled={Boolean(pending)} onClick={voice.listen}>
               {voice.recording ? <MicOff size={19} /> : <Mic size={19} />}
             </Button>
             <Button size="icon" variant="primary" type="submit" aria-label="Send message" disabled={!value.trim() || Boolean(pending)}><ArrowUp size={20} /></Button>
           </form>
-          <p className="composer-note"><ShieldCheck size={14} /> Your chat uses fictional company data. <span>·</span> Shift + Enter for a new line</p>
+          <p className="composer-note"><ShieldCheck size={14} /> Fictional company data <span>· Shift + Enter for a new line</span></p>
         </div>
-      </>}
+        </section>
+      </div>}
     </main>
   </div>;
 }
