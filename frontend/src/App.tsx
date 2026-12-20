@@ -42,7 +42,7 @@ export function App() {
 
   if (session.isPending) return <div className="load-screen" role="status"><Logo /> Connecting to DeskPilot AI…</div>;
   if (!session.data) return <Login dark={dark} toggleTheme={() => setDark(!dark)}
-    connectionError={session.error instanceof ApiError && session.error.status === 401 ? "" : message(session.error)}
+    connectionError={!session.error || (session.error instanceof ApiError && session.error.status === 401) ? "" : message(session.error)}
     onLogin={profile => client.setQueryData(["session"], profile)} />;
   return <Workspace key={session.data.employee_id} profile={session.data} dark={dark}
     toggleTheme={() => setDark(!dark)} onLogout={() => {

@@ -21,6 +21,18 @@ function open() {
 
 afterEach(() => vi.restoreAllMocks());
 
+it("returns to a clean sign-in form on logout and shows real sign-in failures", async () => {
+  vi.spyOn(api, "logout").mockResolvedValue(undefined);
+  vi.spyOn(api, "login").mockRejectedValue(new Error("Incorrect credentials."));
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+  const demo = await screen.findByRole("button", { name: "Use E102" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(demo);
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Incorrect credentials.");
+});
+
 it("submits typed questions, renders an answer and opens citation text", async () => {
   const chat = vi.spyOn(api, "chat").mockResolvedValue(example);
   open();
