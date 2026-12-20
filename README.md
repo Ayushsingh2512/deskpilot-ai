@@ -33,6 +33,16 @@ The initializer migrates PostgreSQL, seeds E101 through E120, and imports 12 ver
 
 These accounts and their records are fictional. Replace the public demo credentials and signing secrets before exposing the app to anyone outside your machine. Use URL-safe database password characters in Compose URLs. With an existing database volume, PostgreSQL retains the initialized owner password.
 
+### Windows fallback for stalled Docker builds
+
+If the Python or nginx image downloads stall, use the existing Python 3.12 virtual environment, installed frontend dependencies, production build and cached `pgvector/pgvector:pg17` image. Stop the full stack first if it is using ports 8014 or 5174. Set the Gemini key in `.env` and run from the repository root in PowerShell.
+
+```powershell
+.\.venv\Scripts\python.exe run_local.py --evaluate
+```
+
+This starts only PostgreSQL in a separate Compose project on loopback port 55414, migrates and seeds its own volume, indexes policies, and runs FastMCP, FastAPI and Vite preview locally. Open [DeskPilot](http://127.0.0.1:5174) once ready. The optional `--evaluate` flag runs the live suite and updates this README. Check the first ten outcomes and the annual leave excerpt before recording. Press Ctrl+C to stop the host services. To stop the database and keep its volume, run `docker compose -p deskpilot-local -f docker-compose.yml -f compose.test.yml stop db`.
+
 ### Environment
 
 | Variable | Purpose |
