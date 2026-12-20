@@ -3,7 +3,7 @@ import { fireEvent, render, renderHook, screen, waitFor, act } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { api } from "./api";
-import { useVoice, type VoiceAdapter } from "./speech";
+import { browserVoice, useVoice, type VoiceAdapter } from "./speech";
 import type { Answer } from "./types";
 
 const example: Answer = {
@@ -31,6 +31,35 @@ it("returns to a clean sign-in form on logout and shows real sign-in failures", 
   fireEvent.click(demo);
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Incorrect credentials.");
+});
+
+it("follows recognition, the pending voice request, and answer playback", async () => {
+  let finish!: (answer: Answer) => void;
+  const chat = vi.spyOn(api, "chat").mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  vi.spyOn(browserVoice, "supportsRecognition", "get").mockReturnValue(true);
+  vi.spyOn(browserVoice, "supportsSpeech", "get").mockReturnValue(true);
+  const listen = vi.spyOn(browserVoice, "listen").mockReturnValue({
+    start: vi.fn(), stop: vi.fn(), abort: vi.fn(), lang: "en", continuous: false,
+    interimResults: true, onresult: null, onerror: null, onend: null,
+  });
+  vi.spyOn(browserVoice, "stop").mockImplementation(() => {});
+  const speak = vi.spyOn(browserVoice, "speak").mockImplementation(() => {});
+  open();
+  const assistant = await screen.findByRole("region", { name: "Voice assistant" });
+  expect(assistant).toHaveAttribute("data-mode", "Idle");
+  fireEvent.click(screen.getByRole("button", { name: "Use microphone" }));
+  expect(assistant).toHaveAttribute("data-mode", "Listening");
+  const [update, , end] = listen.mock.calls[0];
+  act(() => { update("Can I work remotely?"); end(); });
+  expect(screen.getByRole("textbox")).toHaveValue("Can I work remotely?");
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  expect(chat).toHaveBeenCalledWith("Can I work remotely?", undefined, "voice");
+  expect(assistant).toHaveAttribute("data-mode", "Thinking");
+  await act(async () => finish(example));
+  expect(assistant).toHaveAttribute("data-mode", "Speaking");
+  expect(speak.mock.calls[0][0]).toBe(example.answer);
+  act(() => speak.mock.calls[0][1]());
+  expect(assistant).toHaveAttribute("data-mode", "Idle");
 });
 
 it("submits typed questions, renders an answer and opens citation text", async () => {
