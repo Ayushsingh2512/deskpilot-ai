@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, renderHook, screen, waitFor, act } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { App } from "./App";
+import { App, CitationCard } from "./App";
 import { api } from "./api";
 import { browserVoice, useVoice, type VoiceAdapter } from "./speech";
 import type { Answer } from "./types";
@@ -56,10 +56,48 @@ it("follows recognition, the pending voice request, and answer playback", async 
   expect(chat).toHaveBeenCalledWith("Can I work remotely?", undefined, "voice");
   expect(assistant).toHaveAttribute("data-mode", "Thinking");
   await act(async () => finish(example));
+  expect(assistant).toHaveAttribute("data-mode", "Thinking");
+  act(() => speak.mock.calls[0][3]());
   expect(assistant).toHaveAttribute("data-mode", "Speaking");
   expect(speak.mock.calls[0][0]).toBe(example.answer);
   act(() => speak.mock.calls[0][1]());
   expect(assistant).toHaveAttribute("data-mode", "Idle");
+  fireEvent.click(screen.getByRole("button", { name: "Replay answer" }));
+  act(() => speak.mock.calls[1][3]());
+  expect(assistant).toHaveAttribute("data-mode", "Speaking");
+  fireEvent.click(screen.getByRole("button", { name: "Stop speaking" }));
+  act(() => speak.mock.calls[1][3]());
+  expect(assistant).toHaveAttribute("data-mode", "Idle");
+});
+
+it("fills and focuses the composer with each starter without automatically sending", async () => {
+  const chat = vi.spyOn(api, "chat").mockResolvedValue(example);
+  open();
+  const questions = [
+    "What is the annual leave policy?",
+    "How many leave days do I have left?",
+    "What is the VPN access procedure?",
+  ];
+  const box = await screen.findByRole("textbox", { name: "Ask DeskPilot" });
+  for (const question of questions) {
+    fireEvent.click(screen.getByRole("button", { name: "Use question: " + question }));
+    expect(box).toHaveValue(question);
+    expect(box).toHaveFocus();
+    expect(chat).not.toHaveBeenCalled();
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await screen.findByText(example.answer);
+  expect(chat).toHaveBeenCalledWith(questions[2], undefined, "text");
+});
+
+it("does not invent citation metadata or offer an unavailable policy link", () => {
+  const openPolicy = vi.fn();
+  render(<CitationCard value={{ chunk_id: "HR-01:1", title: "Annual Leave Policy" }} openPolicy={openPolicy} />);
+  fireEvent.click(screen.getByText("Annual Leave Policy"));
+  expect(screen.getByText("No excerpt provided.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Open policy" })).toBeNull();
+  fireEvent.click(screen.getByText("Annual Leave Policy"));
+  expect(screen.getByText("Annual Leave Policy").closest("details")).not.toHaveAttribute("open");
 });
 
 it("submits typed questions, renders an answer and opens citation text", async () => {
@@ -71,7 +109,7 @@ it("submits typed questions, renders an answer and opens citation text", async (
   expect(await screen.findByText(example.answer)).toBeInTheDocument();
   expect(chat).toHaveBeenCalledWith("How many days can I work from home?", undefined, "text");
   fireEvent.click(screen.getByText("Work From Home Policy"));
-  expect(screen.getByText(example.citations[0].excerpt).closest("details")).toHaveAttribute("open");
+  expect(screen.getByText(example.citations[0].excerpt!).closest("details")).toHaveAttribute("open");
 });
 
 it("requires a second submission to confirm a ticket", async () => {
@@ -101,6 +139,7 @@ it("provides a text fallback when recognition is unavailable", async () => {
   open();
   fireEvent.click(await screen.findByRole("button", { name: "Use microphone" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("You can still type");
+  expect(screen.getByRole("textbox", { name: "Ask DeskPilot" })).toHaveFocus();
 });
 
 it("tracks recognition, transcript, denied permission and playback states", async () => {
@@ -116,7 +155,7 @@ it("tracks recognition, transcript, denied permission and playback states", asyn
       return { start: vi.fn(), stop: vi.fn(), abort: vi.fn(), lang: "en", continuous: false,
         interimResults: true, onresult: null, onerror: null, onend: null };
     },
-    speak(_answer, callback) { playbackEnd = callback; },
+    speak(_answer, callback, _fail, start) { playbackEnd = callback; start(); },
     stop: vi.fn(),
   };
   const { result } = renderHook(() => useVoice(transcript, adapter));
