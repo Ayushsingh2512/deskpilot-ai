@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-export type VoiceState = "Idle" | "Listening" | "Transcribing" | "Speaking" | "Error";
+export type VoiceState = "Idle" | "Listening" | "Transcribing" | "Preparing playback" | "Speaking" | "Error";
 type SpeechResult = { readonly length: number; [index: number]: { [index: number]: { transcript: string } } };
 interface Recognition {
   lang: string;
@@ -23,7 +23,7 @@ export interface VoiceAdapter {
   supportsRecognition: boolean;
   supportsSpeech: boolean;
   listen(update: (value: string) => void, fail: (reason: string) => void, end: () => void): Recognition | null;
-  speak(answer: string, end: () => void, fail: () => void): void;
+  speak(answer: string, end: () => void, fail: () => void, start: () => void): void;
   stop(): void;
 }
 
@@ -51,13 +51,14 @@ export const browserVoice: VoiceAdapter = {
     recognition.onend = end;
     return recognition;
   },
-  speak(answer, end, fail) {
+  speak(answer, end, fail, start) {
     if (!this.supportsSpeech) return;
     this.stop();
     const speech = new SpeechSynthesisUtterance(answer);
     speech.lang = navigator.language || "en-IN";
     speech.onend = end;
     speech.onerror = fail;
+    speech.onstart = start;
     window.speechSynthesis.speak(speech);
   },
   stop() {
@@ -75,7 +76,13 @@ export function useVoice(update: (value: string) => void, adapter = browserVoice
 
   useEffect(() => () => {
     generation.current++;
-    active.current?.abort();
+    if (active.current) {
+      active.current.onresult = null;
+      active.current.onend = null;
+      active.current.onerror = null;
+      active.current.abort();
+      active.current = null;
+    }
     adapter.stop();
   }, [adapter]);
 
@@ -86,11 +93,11 @@ export function useVoice(update: (value: string) => void, adapter = browserVoice
 
   function listen() {
     if (active.current) {
-      active.current.stop();
       setState("Transcribing");
+      active.current.stop();
       return;
     }
-    generation.current++;
+    const current = ++generation.current;
     adapter.stop();
     setError("");
     if (!adapter.supportsRecognition) {
@@ -99,29 +106,35 @@ export function useVoice(update: (value: string) => void, adapter = browserVoice
     }
     let heard = false;
     let failed = false;
-    active.current = adapter.listen(value => {
-      heard = Boolean(value);
-      latest.current(value);
-      setState("Transcribing");
-    }, reason => {
-      failed = true;
-      if (["not-allowed", "service-not-allowed"].includes(reason)) {
-        fail("Microphone access was denied. Check browser permissions or type your question.");
-      } else if (reason === "no-speech") {
-        fail("No speech was detected. Try again or type your question.");
-      } else if (reason !== "aborted") {
-        fail("Speech transcription failed. Try again or type your question.");
-      }
-    }, () => {
-      active.current = null;
-      if (failed) return;
-      if (heard) setState("Idle");
-      else fail("No speech was detected. Try again or type your question.");
-    });
     try {
+      active.current = adapter.listen(value => {
+        if (generation.current !== current || failed) return;
+        heard = Boolean(value);
+        latest.current(value);
+        setState("Transcribing");
+      }, reason => {
+        if (generation.current !== current) return;
+        failed = true;
+        active.current = null;
+        if (["not-allowed", "service-not-allowed"].includes(reason)) {
+          fail("Microphone access denied. You can still type your question.");
+        } else if (reason === "no-speech") {
+          fail("No speech was detected. Try again or type your question.");
+        } else if (reason === "aborted") {
+          setState("Idle");
+        } else {
+          fail("Speech transcription failed. Try again or type your question.");
+        }
+      }, () => {
+        if (generation.current !== current) return;
+        active.current = null;
+        if (failed) return;
+        if (heard) setState("Idle");
+        else fail("No speech was detected. Try again or type your question.");
+      });
       if (!active.current) throw new Error("No recognition adapter");
-      active.current.start();
       setState("Listening");
+      active.current.start();
     } catch {
       active.current = null;
       fail("Could not start the microphone. You can type your question instead.");
@@ -139,28 +152,37 @@ export function useVoice(update: (value: string) => void, adapter = browserVoice
   }
 
   function speak(answer: string) {
+    const current = ++generation.current;
+    stopListening();
+    adapter.stop();
     if (!adapter.supportsSpeech) {
       fail("Spoken playback is unavailable in this browser.");
       return;
     }
-    stopListening();
     setError("");
-    const current = ++generation.current;
-    setState("Speaking");
-    adapter.speak(answer, () => {
-      if (generation.current === current) setState("Idle");
-    }, () => {
-      if (generation.current === current) fail("Spoken playback could not start.");
-    });
+    setState("Preparing playback");
+    try {
+      adapter.speak(answer, () => {
+        if (generation.current === current) setState("Idle");
+      }, () => {
+        if (generation.current === current) fail("Spoken playback could not start. You can still read the answer.");
+      }, () => {
+        if (generation.current === current) setState("Speaking");
+      });
+    } catch {
+      if (generation.current === current) fail("Spoken playback could not start. You can still read the answer.");
+    }
   }
 
   function stop() {
     generation.current++;
     adapter.stop();
     stopListening();
+    setError("");
     setState("Idle");
   }
 
   return { state, error, listen, stopListening, speak, stop, talking: state === "Speaking",
+    preparing: state === "Preparing playback",
     recording: state === "Listening" || state === "Transcribing" };
 }

@@ -7,11 +7,11 @@ export interface Profile {
 
 export interface Citation {
   chunk_id: string;
-  title: string;
-  section: string;
-  version: string;
-  excerpt: string;
-  document_id: string;
+  title?: string | null;
+  section?: string | null;
+  version?: string | null;
+  excerpt?: string | null;
+  document_id?: string | null;
 }
 
 export interface Answer {

@@ -24,15 +24,15 @@ export function GlassOrb({ mode }: { mode: Mode }) {
   return <div className="glass" aria-hidden="true"><canvas hidden ref={canvas} /></div>;
 }
 
-export function Assistant({ mode, stop }: { mode: Mode; stop: () => void }) {
+export function Assistant({ mode, stop, preparing = false }: { mode: Mode; stop: () => void; preparing?: boolean }) {
   return <section className="assistant" data-mode={mode} aria-label="Voice assistant">
     <div className="stage" aria-hidden="true"><GlassOrb mode={mode} /></div>
     <div className="orb-info">
       <h2>DeskPilot AI</h2>
       <div className="orb-status" role="status">
         <span className="signal" aria-hidden="true"><i /><i /><i /><i /><i /></span>
-        {mode === "Idle" ? "Ready to help" : mode}
-        {mode === "Speaking" && <button aria-label="Stop speaking" onClick={stop}><Square size={12} fill="currentColor" /> Stop</button>}
+        {preparing ? "Preparing audio" : mode === "Idle" ? "Ready to help" : mode}
+        {(preparing || mode === "Speaking") && <button aria-label="Stop speaking" onClick={stop}><Square size={12} fill="currentColor" /> Stop</button>}
       </div>
     </div>
   </section>;

@@ -2,9 +2,9 @@ import { Assistant, GlassOrb } from "./Assistant";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight, ArrowUp, BookOpen, CalendarDays, Check, ChevronDown, ChevronRight, CircleHelp,
-  AudioLines, Copy, Headphones, History, Laptop, LogOut, Menu, MessageSquare, Mic, MicOff,
+  AudioLines, Copy, Headphones, History, LogOut, Menu, MessageSquare, Mic, MicOff,
   Moon, PanelLeftClose, Plus, Search, ShieldCheck, Square, Sun, Ticket as TicketIcon,
-  Volume2, Wifi, X,
+  RotateCcw, Volume2, Wifi, X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError } from "./api";
@@ -13,10 +13,9 @@ import { useVoice } from "./speech";
 import type { Answer, Channel, Citation, Policy, Profile, Ticket } from "./types";
 
 const suggestions = [
-  { title: "Check my leave balance", detail: "See how many days you have left", question: "How many annual leave days do I have left?", icon: CalendarDays, tone: "purple" },
-  { title: "Connect to the VPN", detail: "Get secure remote access", question: "What is the VPN access procedure?", icon: Wifi, tone: "blue" },
-  { title: "Work from home", detail: "Find out how to request remote work", question: "How do I apply for work from home?", icon: Laptop, tone: "green" },
-  { title: "Reset my password", detail: "Recover access to your account", question: "How do I reset my company password?", icon: ShieldCheck, tone: "orange" },
+  { question: "What is the annual leave policy?", icon: BookOpen },
+  { question: "How many leave days do I have left?", icon: CalendarDays },
+  { question: "What is the VPN access procedure?", icon: Wifi },
 ];
 
 type Page = "chat" | "tickets" | "policies";
@@ -123,7 +122,9 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
   const [policyId, setPolicyId] = useState("");
+  const [lastSpoken, setLastSpoken] = useState("");
   const timeline = useRef<HTMLDivElement>(null);
+  const composerInput = useRef<HTMLTextAreaElement>(null);
   const sending = useRef(false);
   const voice = useVoice(text => { setValue(text); setChannel("voice"); });
   const conversation = history[active];
@@ -135,8 +136,16 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
 
   useEffect(() => {
     const region = timeline.current;
-    if (region) region.scrollTop = conversation.turns.length || pending ? region.scrollHeight : 0;
+    if (!region) return;
+    const lastTurn = region.querySelector(".turn:last-child");
+    region.scrollTop = lastTurn
+      ? region.scrollTop + lastTurn.getBoundingClientRect().top - region.getBoundingClientRect().top - 12
+      : 0;
   }, [conversation.turns.length, pending, page, active]);
+
+  useEffect(() => {
+    if (voice.error && page === "chat") composerInput.current?.focus();
+  }, [voice.error, page]);
 
   function select(next: Page) {
     if (next !== "chat") voice.stop();
@@ -169,7 +178,10 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
         title: entry.turns.length ? entry.title : question.slice(0, 44),
         turns: [...entry.turns, { question, response, channel: source }],
       } : entry));
-      if (source === "voice") voice.speak(response.answer);
+      if (source === "voice") {
+        setLastSpoken(response.conversation_id + conversation.turns.length);
+        voice.speak(response.answer);
+      }
       if (response.tools.includes("create_ticket")) void client.invalidateQueries({ queryKey: ["tickets"] });
       setChannel("text");
     } catch (reason) {
@@ -232,22 +244,16 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
       </header>
       {page === "policies" && <PolicyLibrary selected={policyId} setSelected={setPolicyId} />}
       {page === "tickets" && <Tickets employee={profile.employee_id} />}
-      {page !== "chat" && voice.talking && <Button className="floating-stop" onClick={voice.stop}><Square size={13} /> Stop speaking</Button>}
+      {page !== "chat" && (voice.talking || voice.preparing) && <Button className="floating-stop" onClick={voice.stop}><Square size={13} /> Stop speaking</Button>}
       {page !== "chat" && error && <p className="error page-error" role="alert">{error}</p>}
       {page === "chat" && <div className="desk">
-        <Assistant mode={pending ? "Thinking" : voice.talking ? "Speaking" : voice.recording ? "Listening" : "Idle"}
-          stop={voice.stop} />
+        <Assistant mode={pending || voice.preparing ? "Thinking" : voice.talking ? "Speaking" : voice.recording ? "Listening" : "Idle"}
+          stop={voice.stop} preparing={voice.preparing && !pending} />
         <section className="chat" aria-label="Conversation">
         <div className="timeline" ref={timeline}>
           {!conversation.turns.length && !pending ? <div className="welcome">
             <h1>How can I help you today?</h1>
-            <p>Ask about HR policies, your records, or IT support.</p>
-            <div className="suggestions">
-              {suggestions.map(({ title, detail, question, icon: Icon, tone }) => <button key={title} onClick={() => void send(question)}>
-                <span className={"suggest-icon " + tone}><Icon size={19} strokeWidth={1.9} /></span>
-                <span><strong>{title}</strong><small>{detail}</small></span><ArrowRight size={16} className="suggest-arrow" />
-              </button>)}
-            </div>
+            <p>Choose a question below to edit and send, or use the microphone.</p>
           </div> : <div className="turns" aria-live="polite">
             {conversation.turns.map(({ question, response, channel: source }, index) => {
               const id = (conversation.id || "") + index;
@@ -258,8 +264,8 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
                   <div className="answer-body">
                     <strong className="answer-name">DeskPilot AI</strong>
                     <p className="answer-text">{response.answer}</p>
-                    {response.citations.length > 0 && <div className="citations"><h3><BookOpen size={15} /> Sources</h3>
-                      {response.citations.map(cite => <CitationCard key={cite.chunk_id} value={cite} openPolicy={() => { setPolicyId(cite.document_id); select("policies"); }} />)}
+                    {response.citations.length > 0 && <div className="citations"><h3><BookOpen size={15} /> Sources ({response.citations.length})</h3>
+                      {response.citations.map(cite => <CitationCard key={cite.chunk_id} value={cite} openPolicy={() => { if (cite.document_id) { setPolicyId(cite.document_id); select("policies"); } }} />)}
                     </div>}
                     {response.status === "pending" && index === conversation.turns.length - 1 &&
                       <div className="inline-actions">
@@ -270,7 +276,11 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
                       <Button variant="ghost" size="icon" aria-label="Copy answer" onClick={() => void copy(response.answer, id)}>
                         {copied === id ? <Check size={16} /> : <Copy size={16} />}
                       </Button>
-                      <Button variant="ghost" size="icon" disabled={Boolean(pending)} aria-label="Speak answer" onClick={() => voice.speak(response.answer)}><Volume2 size={17} /></Button>
+                      <Button variant="ghost" disabled={Boolean(pending)}
+                        aria-label={lastSpoken === id ? "Replay answer" : "Speak answer"}
+                        onClick={() => { setLastSpoken(id); voice.speak(response.answer); }}>
+                        {lastSpoken === id ? <><RotateCcw size={15} /> Replay</> : <><Volume2 size={17} /> Read aloud</>}
+                      </Button>
                     </div>
                     <details className="activity"><summary><ChevronRight size={14} /> Activity</summary>
                       <ul>{response.activity.map(item => <li key={item}>{item}</li>)}</ul>
@@ -285,12 +295,20 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
           </div>}
         </div>
         <div className="composer-wrap">
+          {!conversation.turns.length && !pending && <div className="starter-questions" role="group" aria-label="Starter questions">
+            <p>Try a question</p>
+            {suggestions.map(({ question, icon: Icon }) => <button type="button" key={question}
+              aria-label={"Use question: " + question}
+              onClick={() => { voice.stop(); setError(""); setChannel("text"); setValue(question); composerInput.current?.focus(); }}>
+              <Icon size={16} /><span>{question}</span><ArrowRight size={15} />
+            </button>)}
+          </div>}
           {(voice.error || error) && <p className="error" role="alert">{error || voice.error}</p>}
           {channel === "voice" && value && <label className="voice-state" htmlFor="question">
             <Mic size={14} /> Voice transcript · Review before sending
           </label>}
           <form className="composer" onSubmit={event => { event.preventDefault(); void send(value, channel); }}>
-            <textarea id="question" aria-label="Ask DeskPilot" rows={1} maxLength={1600} placeholder="Ask DeskPilot a question…"
+            <textarea ref={composerInput} id="question" aria-label="Ask DeskPilot" rows={2} maxLength={1600} placeholder="Ask DeskPilot a question…"
               value={value}
               onChange={event => { setValue(event.target.value); if (!event.target.value) setChannel("text"); }}
               onKeyDown={event => {
@@ -314,10 +332,14 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
 }
 
 export function CitationCard({ value, openPolicy }: { value: Citation; openPolicy: () => void }) {
+  const detail = [value.section, value.version && "v" + value.version].filter(Boolean).join(" · ");
   return <details className="citation">
-    <summary><BookOpen size={16} /><span><strong>{value.title}</strong><small>{value.section} · v{value.version}</small></span><ChevronDown size={16} /></summary>
-    <blockquote>{value.excerpt}</blockquote>
-    <Button variant="ghost" onClick={openPolicy}>Open policy <ArrowRight size={15} /></Button>
+    <summary><BookOpen size={17} /><span><strong>{value.title || value.document_id || value.chunk_id || "Source"}</strong>
+      {detail && <small>{detail}</small>}</span><ChevronDown size={16} className="citation-chevron" /></summary>
+    <div className="citation-content">
+      {value.excerpt ? <blockquote>{value.excerpt}</blockquote> : <p className="citation-note">No excerpt provided.</p>}
+      {value.document_id && <Button variant="ghost" onClick={openPolicy}>Open policy <ArrowRight size={15} /></Button>}
+    </div>
   </details>;
 }
 
