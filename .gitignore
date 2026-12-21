@@ -8,7 +8,7 @@ node_modules/
 frontend/dist/
 frontend/coverage/
 frontend/.npm-cache/
-evals/results/live*.json
-evals/results/live*.md
+evals/results/live.json
+evals/results/live.md
 .uv-cache/
 .uv-python/

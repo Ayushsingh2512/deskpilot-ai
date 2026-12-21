@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: deskpilot-ai-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: RENDER_DB_URL
+        fromDatabase:
+          name: deskpilot-demo-db
+          property: connectionString
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: MCP_SECRET
+        generateValue: true
+      - key: POLICY_DB_PASSWORD
+        generateValue: true
+      - key: READER_DB_PASSWORD
+        generateValue: true
+      - key: WRITER_DB_PASSWORD
+        generateValue: true
+      - key: DEMO_E102_PASSWORD
+        generateValue: true
+      - key: DEMO_E117_PASSWORD
+        generateValue: true
+databases:
+  - name: deskpilot-demo-db
+    plan: free
+    postgresMajorVersion: '17'
+    databaseName: deskpilot
+    ipAllowList: []
