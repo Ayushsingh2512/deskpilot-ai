@@ -176,3 +176,21 @@ it("tracks recognition, transcript, denied permission and playback states", asyn
   await waitFor(() => expect(result.current.state).toBe("Idle"));
 });
 
+
+it("offers escalation and submits only the reviewed edited ticket", async () => {
+  const draft = { category: "VPN" as const, title: "VPN error", description: "Connection failed." };
+  const chat = vi.spyOn(api, "chat")
+    .mockResolvedValueOnce({ ...example, citations: [], status: "unknown", answer: "No matching policy.", ticket_offer: true })
+    .mockResolvedValueOnce({ ...example, citations: [], status: "pending", answer: "Review the draft.", ticket_draft: draft, draft_id: "draft-1" })
+    .mockResolvedValueOnce({ ...example, citations: [], answer: "Your ticket IT-0042 has been created.", tools: ["create_ticket"] });
+  open();
+  fireEvent.change(await screen.findByRole("textbox", { name: "Ask DeskPilot" }), { target: { value: "My VPN has failed." } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Create IT ticket" }));
+  const title = await screen.findByRole("textbox", { name: "Title" });
+  fireEvent.change(title, { target: { value: "VPN connection error 123" } });
+  expect(chat).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm ticket" }));
+  expect(await screen.findByText("Your ticket IT-0042 has been created.")).toBeInTheDocument();
+  expect(chat).toHaveBeenLastCalledWith("Confirm ticket", example.conversation_id, "text", { ...draft, title: "VPN connection error 123" }, "draft-1");
+});

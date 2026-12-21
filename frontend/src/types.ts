@@ -14,6 +14,12 @@ export interface Citation {
   document_id?: string | null;
 }
 
+export interface TicketDraft {
+  category: "VPN" | "Hardware" | "Account" | "General";
+  title: string;
+  description: string;
+}
+
 export interface Answer {
   conversation_id: string;
   answer: string;
@@ -22,6 +28,10 @@ export interface Answer {
   citations: Citation[];
   intent: string;
   tools: string[];
+  ticket_offer?: boolean;
+  ticket_draft?: TicketDraft | null;
+  draft_id?: string | null;
+  employee_record?: boolean;
 }
 
 export interface Ticket {

@@ -425,3 +425,12 @@ small { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
 }
+
+.record-source { display: flex; align-items: center; gap: 6px; font-size: .78rem; margin: 8px 0; opacity: .85; }
+.ticket-draft { display: grid; gap: 10px; padding: 14px; border: 1px solid currentColor; border-color: color-mix(in srgb, currentColor 18%, transparent); border-radius: 12px; margin: 12px 0; }
+.ticket-draft h3 { display: flex; align-items: center; gap: 8px; font-size: .95rem; margin: 0; }
+.ticket-draft p { font-size: .8rem; margin: 0; opacity: .8; }
+.ticket-draft label { display: grid; gap: 5px; font-size: .8rem; font-weight: 600; min-width: 0; }
+.ticket-draft input, .ticket-draft textarea, .ticket-draft select { width: 100%; box-sizing: border-box; background: transparent; color: inherit; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding: 8px; border-radius: 7px; font: inherit; }
+.ticket-draft textarea { resize: vertical; }
+.ticket-draft select option { color: #182136; background: #fff; }

@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError } from "./api";
 import { Button, Input } from "./components/ui";
 import { useVoice } from "./speech";
-import type { Answer, Channel, Citation, Policy, Profile, Ticket } from "./types";
+import type { Answer, Channel, Citation, Policy, Profile, Ticket, TicketDraft } from "./types";
 
 const suggestions = [
   { question: "What is the annual leave policy?", icon: BookOpen },
@@ -98,9 +98,15 @@ function Login({ onLogin, connectionError, dark, toggleTheme }: {
         </form>
         <div className="demo-access">
           <div className="demo-label"><CircleHelp size={16} /> Demo access</div>
-          <div><button type="button" onClick={() => { setEmployee("E102"); setPassword("NovaDemo102!"); }}>Use E102</button>
-            <button type="button" onClick={() => { setEmployee("E117"); setPassword("NovaDemo117!"); }}>Use E117</button></div>
-          <small>Choose an account to fill in both fields.</small>
+          {import.meta.env.VITE_DEPLOYMENT_MODE === "true" ? <>
+            <div><button type="button" onClick={() => { setEmployee("E102"); setPassword(""); }}>Use E102</button>
+              <button type="button" onClick={() => { setEmployee("E117"); setPassword(""); }}>Use E117</button></div>
+            <small>Enter the demo password supplied by the reviewer instructions.</small>
+          </> : <>
+            <div><button type="button" onClick={() => { setEmployee("E102"); setPassword("NovaDemo102!"); }}>Use E102</button>
+              <button type="button" onClick={() => { setEmployee("E117"); setPassword("NovaDemo117!"); }}>Use E117</button></div>
+            <small>Choose an account to fill in both fields.</small>
+          </>}
         </div>
       </section>
     </main>
@@ -163,7 +169,7 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
     select("chat");
   }
 
-  async function send(text: string, source: Channel = "text") {
+  async function send(text: string, source: Channel = "text", draft?: TicketDraft, draftId?: string) {
     const question = text.trim();
     if (!question || sending.current) return;
     sending.current = true;
@@ -172,7 +178,8 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
     setValue("");
     setPending(question);
     try {
-      const response = await api.chat(question, conversation.id, source);
+      const response = draft ? await api.chat(question, conversation.id, source, draft, draftId)
+        : await api.chat(question, conversation.id, source);
       setHistory(current => current.map((entry, index) => index === active ? {
         id: response.conversation_id,
         title: entry.turns.length ? entry.title : question.slice(0, 44),
@@ -186,8 +193,10 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
       setChannel("text");
     } catch (reason) {
       setError(message(reason));
-      setValue(current => current || question);
-      setChannel(source);
+      if (!draft) {
+        setValue(current => current || question);
+        setChannel(source);
+      }
       if (reason instanceof ApiError && reason.status === 401) onLogout();
     } finally {
       sending.current = false;
@@ -264,10 +273,18 @@ function Workspace({ profile, dark, toggleTheme, onLogout }: {
                   <div className="answer-body">
                     <strong className="answer-name">DeskPilot AI</strong>
                     <p className="answer-text">{response.answer}</p>
+                    {(response.employee_record || (response.status === "answered" && response.tools.some(tool => tool.startsWith("get_") || tool === "list_my_tickets"))) && <p className="record-source"><ShieldCheck size={14} /> Employee data: demo employee record ({profile.employee_id}) via MCP</p>}
                     {response.citations.length > 0 && <div className="citations"><h3><BookOpen size={15} /> Sources ({response.citations.length})</h3>
                       {response.citations.map(cite => <CitationCard key={cite.chunk_id} value={cite} openPolicy={() => { if (cite.document_id) { setPolicyId(cite.document_id); select("policies"); } }} />)}
                     </div>}
-                    {response.status === "pending" && index === conversation.turns.length - 1 &&
+                    {response.ticket_offer && index === conversation.turns.length - 1 && <div className="inline-actions">
+                      <Button disabled={Boolean(pending)} onClick={() => void send("Create IT ticket")}><TicketIcon size={16} /> Create IT ticket</Button>
+                    </div>}
+                    {response.ticket_draft && response.draft_id && index === conversation.turns.length - 1 &&
+                      <TicketDraftEditor initial={response.ticket_draft} busy={Boolean(pending)}
+                        confirm={draft => void send("Confirm ticket", "text", draft, response.draft_id!)}
+                        cancel={() => void send("Cancel ticket")} />}
+                    {response.status === "pending" && !response.ticket_draft && index === conversation.turns.length - 1 &&
                       <div className="inline-actions">
                         <Button variant="primary" disabled={Boolean(pending)} onClick={() => void send("Confirm ticket")}><Check size={16} /> Confirm ticket</Button>
                         <Button disabled={Boolean(pending)} onClick={() => void send("Cancel ticket")}>Cancel</Button>
@@ -335,12 +352,30 @@ export function CitationCard({ value, openPolicy }: { value: Citation; openPolic
   const detail = [value.section, value.version && "v" + value.version].filter(Boolean).join(" · ");
   return <details className="citation">
     <summary><BookOpen size={17} /><span><strong>{value.title || value.document_id || value.chunk_id || "Source"}</strong>
-      {detail && <small>{detail}</small>}</span><ChevronDown size={16} className="citation-chevron" /></summary>
+      {(value.document_id || detail) && <small>{[value.document_id, detail].filter(Boolean).join(" · ")}</small>}</span><ChevronDown size={16} className="citation-chevron" /></summary>
     <div className="citation-content">
       {value.excerpt ? <blockquote>{value.excerpt}</blockquote> : <p className="citation-note">No excerpt provided.</p>}
       {value.document_id && <Button variant="ghost" onClick={openPolicy}>Open policy <ArrowRight size={15} /></Button>}
     </div>
   </details>;
+}
+
+function TicketDraftEditor({ initial, busy, confirm, cancel }: {
+  initial: TicketDraft; busy: boolean; confirm: (draft: TicketDraft) => void; cancel: () => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const valid = Boolean(draft.title.trim() && draft.description.trim());
+  return <form className="ticket-draft" onSubmit={event => { event.preventDefault(); if (valid && !busy) confirm(draft); }}>
+    <h3><TicketIcon size={16} /> Review IT ticket</h3>
+    <p>Only creates a mock ticket after you confirm. Do not include passwords or personal information.</p>
+    <label>Category<select value={draft.category} disabled={busy} onChange={event => setDraft({ ...draft, category: event.target.value as TicketDraft["category"] })}>
+      {(["VPN", "Hardware", "Account", "General"] as const).map(category => <option key={category}>{category}</option>)}
+    </select></label>
+    <label>Title<input value={draft.title} maxLength={120} required disabled={busy} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
+    <label>Description<textarea value={draft.description} maxLength={600} required rows={3} disabled={busy} onChange={event => setDraft({ ...draft, description: event.target.value })} /></label>
+    <div className="inline-actions"><Button type="submit" variant="primary" disabled={busy || !valid}><Check size={16} /> Confirm ticket</Button>
+      <Button type="button" disabled={busy} onClick={cancel}>Cancel</Button></div>
+  </form>;
 }
 
 function Tickets({ employee }: { employee: string }) {

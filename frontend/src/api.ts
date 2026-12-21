@@ -1,4 +1,4 @@
-import type { Answer, Channel, Policy, Profile, Ticket } from "./types";
+import type { Answer, Channel, Policy, Profile, Ticket, TicketDraft } from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -32,8 +32,8 @@ export const api = {
   session: () => request<Profile>("/me"),
   login: (employee_id: string, password: string) => request<Profile>("/login", "POST", { employee_id, password }),
   logout: () => request<void>("/logout", "POST"),
-  chat: (question: string, conversation_id: string | undefined, channel: Channel) =>
-    request<Answer>("/chat", "POST", { question, conversation_id, channel }),
+  chat: (question: string, conversation_id: string | undefined, channel: Channel, ticket_draft?: TicketDraft, draft_id?: string) =>
+    request<Answer>("/chat", "POST", { question, conversation_id, channel, ticket_draft, draft_id }),
   tickets: () => request<Ticket[]>("/tickets"),
   policies: () => request<Policy[]>("/policies"),
 };
