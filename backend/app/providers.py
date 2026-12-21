@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import math
 from typing import Protocol, TypeVar
 
@@ -10,6 +11,7 @@ from backend.app.config import Settings
 
 VECTOR_SIZE = 768
 Model = TypeVar("Model", bound=BaseModel)
+logger = logging.getLogger("deskpilot.provider")
 
 
 class ProviderUnavailable(Exception):
@@ -76,7 +78,12 @@ class Gemini:
             ):
                 raise ValueError("Invalid vector response")
             return vectors
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "Gemini embedding failed: type=%s code=%s",
+                type(exc).__name__,
+                getattr(exc, "code", None),
+            )
             raise ProviderUnavailable("Policy embedding is unavailable.") from None
 
     async def structured(self, instructions: str, data: str, schema: type[Model]) -> Model:
@@ -93,5 +100,10 @@ class Gemini:
                     ),
                 )
             return schema.model_validate_json(response.text or "")
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "Gemini generation failed: type=%s code=%s",
+                type(exc).__name__,
+                getattr(exc, "code", None),
+            )
             raise ProviderUnavailable("Policy answer generation is unavailable.") from None

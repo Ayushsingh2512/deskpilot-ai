@@ -136,12 +136,14 @@ class Policies:
             result = await conn.execute(
                 query, {"embedding": vector, "signature": signature(self.config)}
             )
-            return [
+            selected = [
                 Chunk.model_validate(row)
                 for row in result.mappings()
                 if row["distance"] <= self.config.retrieval_max_distance
                 and not INJECTION.search(" ".join(f"{row['section']} {row['content']}".split()))
             ][:5]
+            logger.info("Policy retrieval candidates: %s", [chunk.id for chunk in selected])
+            return selected
 
     async def ingest(self, policy: Policy, *, index: bool) -> int:
         version = signature(self.config) if index else "unindexed"

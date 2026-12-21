@@ -83,6 +83,8 @@ class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1600)
     conversation_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     channel: Channel = "text"
+    ticket_draft: Draft | None = None
+    draft_id: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -93,3 +95,7 @@ class ChatResponse(BaseModel):
     citations: list[Citation] = Field(default_factory=list)
     intent: str
     tools: list[str] = Field(default_factory=list)
+    ticket_offer: bool = False
+    ticket_draft: Draft | None = None
+    draft_id: str | None = None
+    employee_record: bool = False

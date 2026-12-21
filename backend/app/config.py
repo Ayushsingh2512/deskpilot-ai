@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     demo_e102_password: SecretStr = SecretStr("NovaDemo102!")
     demo_e117_password: SecretStr = SecretStr("NovaDemo117!")
     secure_cookie: bool = False
+    deployment_mode: bool = False
     allowed_origins: str = (
         "http://localhost:5174,http://127.0.0.1:5174,http://localhost:8014,http://127.0.0.1:8014"
     )
@@ -47,6 +48,34 @@ class Settings(BaseSettings):
     def check_limits(self) -> "Settings":
         if self.chunk_overlap >= self.chunk_words:
             raise ValueError("Chunk overlap must be smaller than the chunk size")
+        if self.deployment_mode:
+            if not self.secure_cookie:
+                raise ValueError("Deployment requires secure cookies")
+            signing_keys = [
+                self.session_secret.get_secret_value(),
+                self.mcp_secret.get_secret_value(),
+            ]
+            passwords = [
+                self.policy_db_password.get_secret_value(),
+                self.reader_db_password.get_secret_value(),
+                self.writer_db_password.get_secret_value(),
+                self.demo_e102_password.get_secret_value(),
+                self.demo_e117_password.get_secret_value(),
+            ]
+            if any(len(key) < 32 or key.startswith("local-") for key in signing_keys):
+                raise ValueError("Deployment requires generated signing keys")
+            if any(
+                len(password) < 16 or password.startswith(("local-", "NovaDemo", "replace-"))
+                for password in passwords
+            ):
+                raise ValueError("Deployment requires generated passwords")
+            if len(set(signing_keys + passwords)) != len(signing_keys + passwords):
+                raise ValueError("Deployment secrets must be distinct")
+            if any(
+                not origin.strip().startswith("https://")
+                for origin in self.allowed_origins.split(",")
+            ):
+                raise ValueError("Deployment origins must be HTTPS")
         return self
 
 

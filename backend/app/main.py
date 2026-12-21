@@ -212,6 +212,8 @@ def create_app(
                         "conversation_id": conversation_id,
                         "memory": conversation,
                         "channel": payload.channel,
+                        "ticket_draft": payload.ticket_draft,
+                        "draft_id": payload.draft_id,
                     }
                 )
             except Exception as exc:

@@ -12,6 +12,7 @@ class PendingTicket:
     draft: Draft
     request_id: UUID
     expires: float
+    attempted: bool = False
 
 
 @dataclass
